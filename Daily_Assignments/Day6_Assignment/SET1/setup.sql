@@ -1,4 +1,4 @@
--- setup.sql : schema + sample data used for the expected results (MySQL 8 / MariaDB 10.5+)
+-- setup.sql : schema , sample data used for the expected results 
 DROP DATABASE IF EXISTS retail;
 CREATE DATABASE retail CHARACTER SET utf8mb4;
 USE retail;
@@ -8,7 +8,7 @@ CREATE TABLE customers (
   first_name  VARCHAR(40) NOT NULL,
   last_name   VARCHAR(40) NOT NULL,
   email       VARCHAR(80) NOT NULL,
-  phone       VARCHAR(15) NULL,            -- nullable on purpose (NULL demo)
+  phone       VARCHAR(15) NULL,            
   city        VARCHAR(40) NOT NULL,
   signup_date DATE NOT NULL
 );
@@ -22,7 +22,7 @@ CREATE TABLE orders (
   order_id    INT PRIMARY KEY,
   customer_id INT NOT NULL,
   order_date  DATE NOT NULL,
-  status      VARCHAR(12) NOT NULL,        -- Delivered / Pending / Cancelled
+  status      VARCHAR(12) NOT NULL,        
   FOREIGN KEY (customer_id) REFERENCES customers(customer_id)
 );
 CREATE TABLE order_items (
@@ -30,8 +30,8 @@ CREATE TABLE order_items (
   order_id      INT NOT NULL,
   product_id    INT NOT NULL,
   quantity      INT NOT NULL,
-  unit_price    DECIMAL(10,2) NOT NULL,    -- price at time of sale
-  discount_pct  DECIMAL(5,2) NULL,         -- NULL = no discount recorded
+  unit_price    DECIMAL(10,2) NOT NULL,    
+  discount_pct  DECIMAL(5,2) NULL,         
   FOREIGN KEY (order_id)   REFERENCES orders(order_id),
   FOREIGN KEY (product_id) REFERENCES products(product_id)
 );
@@ -92,7 +92,7 @@ INSERT INTO order_items (order_id,product_id,quantity,unit_price,discount_pct) V
  (115,2,2,3499,NULL),
  (116,7,1,1299,NULL),(116,4,2,599,NULL);
 
--- one payment per delivered order, amount = discounted order total
+
 INSERT INTO payments (order_id, amount, payment_date, method)
 SELECT o.order_id,
        ROUND(SUM(oi.quantity*oi.unit_price*(1-COALESCE(oi.discount_pct,0)/100)),2),
