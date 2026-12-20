@@ -1,17 +1,6 @@
-// =====================================================================
-// reports.js  -  Retail Sales Reporting, MongoDB aggregation pipelines
-// Run with:  mongosh "mongodb://localhost:27017/retail" reports.js
-//
-// Data model (orders embed their line items, as is idiomatic in MongoDB):
-//   customers : { customer_id, first_name, last_name, city }
-//   orders    : { order_id, customer_id, order_date, status,
-//                 items: [ { product_id, product_name, category,
-//                            quantity, unit_price, discount_pct } ] }
-// The same sample data as setup.sql is seeded below, so the results match
-// the SQL reports exactly.  "Valid order" = status != "Cancelled".
-// =====================================================================
 
-// ---------- 0. Seed (drop + reload so the script is re-runnable) ----------
+// reports.js  -  Retail Sales Reporting
+
 db = db.getSiblingDB("retail");
 db.customers.drop();
 db.orders.drop();
@@ -62,8 +51,7 @@ db.orders.insertMany([
     items: [{ product_id: 7, product_name: "Desk Lamp", category: "Home", quantity: 1, unit_price: 1299, discount_pct: null }, { product_id: 4, product_name: "Cotton T-Shirt", category: "Apparel", quantity: 2, unit_price: 599, discount_pct: null }] }
 ]);
 
-// ---------- Reusable expressions ----------
-// revenue of one line item = qty * price * (1 - discount/100); null discount -> 0
+
 const lineTotal = {
   $multiply: [
     "$items.quantity",
@@ -71,8 +59,7 @@ const lineTotal = {
     { $subtract: [1, { $divide: [{ $ifNull: ["$items.discount_pct", 0] }, 100] }] }
   ]
 };
-// Stage pair that collapses line items into one row per order (the "basket"):
-// needed so that order counts and average basket are per ORDER, not per line.
+
 const perOrderBasket = [
   { $match: { status: { $ne: "Cancelled" } } },
   { $unwind: "$items" },
@@ -84,7 +71,6 @@ const perOrderBasket = [
       basket:      { $sum: lineTotal } } }
 ];
 
-// ---------- Report 1: month-wise sales  (SQL Q2) ----------
 const monthWiseSales = [
   ...perOrderBasket,
   { $group: {
@@ -97,7 +83,6 @@ const monthWiseSales = [
                 revenue: { $round: ["$revenue", 2] } } }
 ];
 
-// ---------- Report 2: top-5 products by revenue  (SQL Q1) ----------
 const topProducts = [
   { $match: { status: { $ne: "Cancelled" } } },
   { $unwind: "$items" },
@@ -113,7 +98,6 @@ const topProducts = [
                 units_sold: 1, revenue: { $round: ["$revenue", 2] } } }
 ];
 
-// ---------- Report 3: average basket value per city  (SQL Q4) ----------
 const avgBasketPerCity = [
   ...perOrderBasket,
   { $lookup: { from: "customers", localField: "customer_id",
@@ -128,7 +112,6 @@ const avgBasketPerCity = [
                 avg_basket_value: { $round: ["$avg_basket_value", 2] } } }
 ];
 
-// ---------- Run ----------
 print("\n== Month-wise sales ==");
 db.orders.aggregate(monthWiseSales).forEach(printjson);
 print("\n== Top-5 products by revenue ==");
