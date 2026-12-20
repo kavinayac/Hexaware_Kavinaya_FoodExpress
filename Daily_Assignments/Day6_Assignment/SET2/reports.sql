@@ -1,15 +1,4 @@
-/* =====================================================================
-   reports.sql  -  Insurance Policy Reporting (Set 2)
-   Dialect : Microsoft SQL Server 2017+ (T-SQL; STRING_AGG needs 2017)
-   Sections: 0. Schema + sample data (used for the expected results)
-             1. Eight management queries (Q1-Q8)
-             2. Policy age bands + masked policy numbers (Q9)
-             3. WHERE vs HAVING demonstration (Q3 vs Q3b)
-   ===================================================================== */
-
-/* ---------------------------------------------------------------------
-   0. SCHEMA
-   --------------------------------------------------------------------- */
+-- 1. TABLE CREATION
 DROP TABLE IF EXISTS claims;
 DROP TABLE IF EXISTS premiums;
 DROP TABLE IF EXISTS policies;
@@ -19,71 +8,73 @@ DROP TABLE IF EXISTS customers;
 
 CREATE TABLE customers (
     customer_id    INT           NOT NULL PRIMARY KEY,
-    full_name      NVARCHAR(100) NOT NULL,
+    full_name      VARCHAR(100) NOT NULL,
     date_of_birth  DATE          NOT NULL
-);
+) ENGINE=InnoDB;
 
 CREATE TABLE agents (
     agent_id    INT           NOT NULL PRIMARY KEY,
-    agent_name  NVARCHAR(100) NOT NULL
-);
+    agent_name  VARCHAR(100) NOT NULL
+) ENGINE=InnoDB;
 
 CREATE TABLE products (
     product_id    INT           NOT NULL PRIMARY KEY,
-    product_name  NVARCHAR(50)  NOT NULL
-);
+    product_name  VARCHAR(50)  NOT NULL
+) ENGINE=InnoDB;
 
 CREATE TABLE policies (
     policy_id       INT           NOT NULL PRIMARY KEY,
-    policy_number   VARCHAR(20)   NOT NULL UNIQUE,      -- e.g. MOT-2026-000101
-    customer_id     INT           NOT NULL REFERENCES customers(customer_id),
-    product_id      INT           NOT NULL REFERENCES products(product_id),
-    agent_id        INT           NOT NULL REFERENCES agents(agent_id),
+    policy_number   VARCHAR(20)   NOT NULL UNIQUE,
+    customer_id     INT           NOT NULL,
+    product_id      INT           NOT NULL,
+    agent_id        INT           NOT NULL,
     start_date      DATE          NOT NULL,
     end_date        DATE          NOT NULL,
     status          VARCHAR(10)   NOT NULL
                     CHECK (status IN ('ACTIVE','EXPIRED','CANCELLED')),
-    annual_premium  DECIMAL(12,2) NOT NULL
-);
+    annual_premium  DECIMAL(12,2) NOT NULL,
+    CONSTRAINT fk_policies_customer FOREIGN KEY (customer_id) REFERENCES customers(customer_id),
+    CONSTRAINT fk_policies_product FOREIGN KEY (product_id) REFERENCES products(product_id),
+    CONSTRAINT fk_policies_agent FOREIGN KEY (agent_id) REFERENCES agents(agent_id)
+) ENGINE=InnoDB;
 
-CREATE TABLE premiums (                                  -- premium instalments
+CREATE TABLE premiums (
     premium_id  INT           NOT NULL PRIMARY KEY,
-    policy_id   INT           NOT NULL REFERENCES policies(policy_id),
+    policy_id   INT           NOT NULL,
     due_date    DATE          NOT NULL,
     paid_date   DATE          NULL,
     amount      DECIMAL(12,2) NOT NULL,
-    status      VARCHAR(10)   NOT NULL CHECK (status IN ('PAID','PENDING'))
-);
+    status      VARCHAR(10)   NOT NULL CHECK (status IN ('PAID','PENDING')),
+    CONSTRAINT fk_premiums_policy FOREIGN KEY (policy_id) REFERENCES policies(policy_id)
+) ENGINE=InnoDB;
 
 CREATE TABLE claims (
     claim_id         INT           NOT NULL PRIMARY KEY,
-    policy_id        INT           NOT NULL REFERENCES policies(policy_id),
+    policy_id        INT           NOT NULL,
     claim_date       DATE          NOT NULL,
     settled_date     DATE          NULL,
     claimed_amount   DECIMAL(12,2) NOT NULL,
     approved_amount  DECIMAL(12,2) NULL,
     status           VARCHAR(10)   NOT NULL
-                     CHECK (status IN ('OPEN','SETTLED','REJECTED'))
-);
-
-/* ---------------------------------------------------------------------
-   0b. SAMPLE DATA
-   --------------------------------------------------------------------- */
+                     CHECK (status IN ('OPEN','SETTLED','REJECTED')),
+    CONSTRAINT fk_claims_policy FOREIGN KEY (policy_id) REFERENCES policies(policy_id)
+) ENGINE=InnoDB;
+-- 2. SAMPLE DATA
 INSERT INTO customers (customer_id, full_name, date_of_birth) VALUES
-(1, N'Arjun Mehta',   '1985-03-12'),
-(2, N'Bhavna Shah',   '1999-07-30'),
-(3, N'Charan Reddy',  '1972-11-05'),
-(4, N'Divya Iyer',    '1990-01-18'),
-(5, N'Elan Murugan',  '1963-09-09'),
-(6, N'Fatima Khan',   '2003-05-21'),
-(7, N'Gopal Nair',    '1958-12-25');
+(1, 'Arjun Mehta',   '1985-03-12'),
+(2, 'Bhavna Shah',   '1999-07-30'),
+(3, 'Charan Reddy',  '1972-11-05'),
+(4, 'Divya Iyer',    '1990-01-18'),
+(5, 'Elan Murugan',  '1963-09-09'),
+(6, 'Fatima Khan',   '2003-05-21'),
+(7, 'Gopal Nair',    '1958-12-25');
 
 INSERT INTO agents (agent_id, agent_name) VALUES
-(1, N'Anita Rao'), (2, N'Bala Kumar'), (3, N'Chitra Devi'),
-(4, N'Dinesh Nair'), (5, N'Esha Menon'), (6, N'Farook Ali');
+(1, 'Anita Rao'), (2, 'Bala Kumar'), (3, 'Chitra Devi'),
+(4, 'Dinesh Nair'), (5, 'Esha Menon'), (6, 'Farook Ali');
 
 INSERT INTO products (product_id, product_name) VALUES
-(1, N'Motor'), (2, N'Health'), (3, N'Home'), (4, N'Life');
+(1, 'Motor'), (2, 'Health'), (3, 'Home'), (4, 'Life');
 
 INSERT INTO policies
 (policy_id, policy_number, customer_id, product_id, agent_id, start_date, end_date, status, annual_premium) VALUES
@@ -128,39 +119,26 @@ INSERT INTO claims
 (6, 11, '2026-02-20', '2026-03-10', 14000.00, 12000.00, 'SETTLED'),
 (7,  1, '2026-09-05', '2026-09-15',  9000.00,  9000.00, 'SETTLED'),
 (8,  6, '2026-10-10', NULL,         22000.00, NULL,     'OPEN');
-GO
+-- 3. REPORT QUERIES
+SET @AsOf = '2026-12-20';
 
-/* =====================================================================
-   REPORTING DATE
-   The documented expected results assume today = 2026-12-20.
-   For live use replace the next line with:
-       DECLARE @AsOf DATE = CAST(GETDATE() AS DATE);
-   ===================================================================== */
-DECLARE @AsOf DATE = '2026-12-20';
-
-/* ---------------------------------------------------------------------
-   Q1. Policies expiring in the next 30 days
-   DATEADD builds the window end, DATEDIFF gives days remaining.
-   --------------------------------------------------------------------- */
+-- Q1. POLICIES EXPIRING IN THE NEXT 30 DAYS
 SELECT  p.policy_number,
         c.full_name                              AS customer_name,
         pr.product_name,
         a.agent_name,
         p.end_date,
-        DATEDIFF(DAY, @AsOf, p.end_date)         AS days_to_expiry,
+        DATEDIFF(p.end_date, @AsOf)         AS days_to_expiry,
         p.annual_premium
 FROM    policies  p
 JOIN    customers c  ON c.customer_id = p.customer_id
 JOIN    products  pr ON pr.product_id = p.product_id
 JOIN    agents    a  ON a.agent_id    = p.agent_id
 WHERE   p.status = 'ACTIVE'
-  AND   p.end_date BETWEEN @AsOf AND DATEADD(DAY, 30, @AsOf)
+  AND   p.end_date BETWEEN @AsOf AND DATE_ADD(@AsOf, INTERVAL 30 DAY)
 ORDER BY p.end_date;
 
-/* ---------------------------------------------------------------------
-   Q2. Premium collected per product
-   Conditional aggregation separates PAID from PENDING in one pass.
-   --------------------------------------------------------------------- */
+-- Q2. PREMIUM COLLECTED PER PRODUCT
 SELECT  pr.product_name,
         COUNT(CASE WHEN m.status = 'PAID' THEN 1 END)                     AS paid_instalments,
         COALESCE(SUM(CASE WHEN m.status = 'PAID'    THEN m.amount END), 0) AS collected_premium,
@@ -171,30 +149,20 @@ LEFT JOIN premiums m ON m.policy_id  = p.policy_id
 GROUP BY pr.product_name
 ORDER BY collected_premium DESC;
 
-/* ---------------------------------------------------------------------
-   Q3. Customers with more than one ACTIVE policy
-   WHERE removes non-active rows BEFORE grouping;
-   HAVING keeps only groups with more than one row AFTER grouping.
-   (see section 3 for the full WHERE vs HAVING explanation)
-   --------------------------------------------------------------------- */
+-- Q3. CUSTOMERS WITH MORE THAN ONE ACTIVE POLICY
 SELECT  c.customer_id,
         c.full_name,
         COUNT(*)                                                     AS active_policies,
         SUM(p.annual_premium)                                        AS total_annual_premium,
-        STRING_AGG(p.policy_number, ', ') WITHIN GROUP (ORDER BY p.policy_id) AS policy_numbers
+        GROUP_CONCAT(p.policy_number ORDER BY p.policy_id SEPARATOR ', ') AS policy_numbers
 FROM    customers c
 JOIN    policies  p ON p.customer_id = c.customer_id
-WHERE   p.status = 'ACTIVE'                 -- row filter  (before GROUP BY)
+WHERE   p.status = 'ACTIVE'
 GROUP BY c.customer_id, c.full_name
-HAVING  COUNT(*) > 1                        -- group filter (after GROUP BY)
+HAVING  COUNT(*) > 1
 ORDER BY active_policies DESC, total_annual_premium DESC;
 
-/* ---------------------------------------------------------------------
-   Q4. Claim ratio per product  = settled (approved) claims / premium collected
-   Premiums and claims are aggregated in separate CTEs first, so that a
-   policy with several instalments AND several claims is not fanned out
-   (which would double-count amounts).
-   --------------------------------------------------------------------- */
+-- Q4. CLAIM RATIO PER PRODUCT
 WITH prem AS (
     SELECT  p.product_id, SUM(m.amount) AS collected
     FROM    policies p
@@ -221,9 +189,7 @@ LEFT JOIN prem ON prem.product_id = pr.product_id
 LEFT JOIN clm  ON clm.product_id  = pr.product_id
 ORDER BY claim_ratio_pct DESC, pr.product_name;
 
-/* ---------------------------------------------------------------------
-   Q5. Policies without claims (anti-join with NOT EXISTS)
-   --------------------------------------------------------------------- */
+-- Q5. POLICIES WITHOUT CLAIMS
 SELECT  p.policy_number,
         c.full_name       AS customer_name,
         pr.product_name,
@@ -235,15 +201,11 @@ JOIN    products  pr ON pr.product_id = p.product_id
 WHERE   NOT EXISTS (SELECT 1 FROM claims cl WHERE cl.policy_id = p.policy_id)
 ORDER BY p.policy_id;
 
-/* ---------------------------------------------------------------------
-   Q6. Average premium by customer age band (active policies)
-   Exact age: DATEDIFF(YEAR) counts calendar boundaries only, so subtract 1
-   when this year's birthday (found with DATEADD) has not happened yet.
-   --------------------------------------------------------------------- */
+-- Q6. AVERAGE PREMIUM BY CUSTOMER AGE BAND
 WITH cust_age AS (
     SELECT  customer_id,
-            DATEDIFF(YEAR, date_of_birth, @AsOf)
-            - CASE WHEN DATEADD(YEAR, DATEDIFF(YEAR, date_of_birth, @AsOf), date_of_birth) > @AsOf
+            TIMESTAMPDIFF(YEAR, date_of_birth, @AsOf)
+            - CASE WHEN DATE_ADD(date_of_birth, INTERVAL TIMESTAMPDIFF(YEAR, date_of_birth, @AsOf) YEAR) > @AsOf
                    THEN 1 ELSE 0 END AS age
     FROM    customers
 ),
@@ -269,23 +231,18 @@ FROM    banded
 GROUP BY age_band
 ORDER BY MIN(age);
 
-/* ---------------------------------------------------------------------
-   Q7. Monthly new policies (rolling last 12 calendar months)
-   --------------------------------------------------------------------- */
-SELECT  CONVERT(CHAR(7), p.start_date, 120)  AS policy_month,     -- 'YYYY-MM'
+-- Q7. MONTHLY NEW POLICIES
+SELECT  DATE_FORMAT(p.start_date, '%Y-%m')  AS policy_month,
         COUNT(*)                             AS new_policies,
         SUM(p.annual_premium)                AS premium_written
 FROM    policies p
-WHERE   p.start_date >= DATEADD(MONTH, -11, DATEFROMPARTS(YEAR(@AsOf), MONTH(@AsOf), 1))
+WHERE   p.start_date >= DATE_SUB(DATE_FORMAT(@AsOf, '%Y-%m-01'), INTERVAL 11 MONTH)
   AND   p.start_date <= @AsOf
-GROUP BY CONVERT(CHAR(7), p.start_date, 120)
+GROUP BY DATE_FORMAT(p.start_date, '%Y-%m')
 ORDER BY policy_month;
 
-/* ---------------------------------------------------------------------
-   Q8. Top-5 agents by premium collected
-   COUNT(DISTINCT ...) is needed because a policy can have several instalments.
-   --------------------------------------------------------------------- */
-SELECT TOP (5)
+-- Q8. TOP 5 AGENTS BY PREMIUM COLLECTED
+SELECT
         a.agent_id,
         a.agent_name,
         COUNT(DISTINCT p.policy_id)  AS policies_sold,
@@ -295,42 +252,22 @@ JOIN    policies p ON p.agent_id  = a.agent_id
 JOIN    premiums m ON m.policy_id = p.policy_id
 WHERE   m.status = 'PAID'
 GROUP BY a.agent_id, a.agent_name
-ORDER BY premium_collected DESC;
+ORDER BY premium_collected DESC
+LIMIT 5;
 
-/* =====================================================================
-   2. POLICY AGE BANDS + MASKED POLICY NUMBERS   (Q9)
-   DATEDIFF -> age in days; DATEADD -> band cut-off dates; CASE -> band;
-   LEFT / RIGHT / REPLICATE / LEN -> mask (keep 3 first and 3 last chars).
-   ===================================================================== */
+-- Q9. POLICY AGE BANDS AND MASKED POLICY NUMBERS
 SELECT  p.policy_number,
-        LEFT(p.policy_number, 3)
-          + REPLICATE('*', LEN(p.policy_number) - 6)
-          + RIGHT(p.policy_number, 3)                    AS masked_policy_number,
+        CONCAT(LEFT(p.policy_number, 3), REPEAT('*', CHAR_LENGTH(p.policy_number) - 6), RIGHT(p.policy_number, 3))                    AS masked_policy_number,
         p.start_date,
-        DATEDIFF(DAY, p.start_date, @AsOf)               AS policy_age_days,
-        CASE WHEN p.start_date >  DATEADD(MONTH, -6,  @AsOf) THEN 'Under 6 months'
-             WHEN p.start_date >  DATEADD(MONTH, -12, @AsOf) THEN '6-12 months'
-             WHEN p.start_date >  DATEADD(YEAR,  -3,  @AsOf) THEN '1-3 years'
+        DATEDIFF(@AsOf, p.start_date)               AS policy_age_days,
+        CASE WHEN p.start_date >  DATE_SUB(@AsOf, INTERVAL 6 MONTH) THEN 'Under 6 months'
+             WHEN p.start_date >  DATE_SUB(@AsOf, INTERVAL 12 MONTH) THEN '6-12 months'
+             WHEN p.start_date >  DATE_SUB(@AsOf, INTERVAL 3 YEAR) THEN '1-3 years'
              ELSE '3+ years' END                         AS policy_age_band
 FROM    policies p
 ORDER BY p.policy_id;
 
-/* =====================================================================
-   3. WHERE vs HAVING
-   ---------------------------------------------------------------------
-   WHERE  : filters individual ROWS before GROUP BY runs. It cannot use
-            aggregate functions (WHERE COUNT(*) > 1 is a syntax error).
-   HAVING : filters whole GROUPS after aggregation, so it can test
-            COUNT / SUM / AVG results.
-
-   In Q3 both are needed:
-     WHERE  p.status = 'ACTIVE'   -> drop expired / cancelled policies first
-     HAVING COUNT(*) > 1          -> keep customers with 2+ of what is left
-
-   Q3b below removes the WHERE. Customers 4, 5 and 7 now appear, because
-   their second policy is expired or cancelled and still gets counted.
-   Q3 returns 3 customers; Q3b returns 6 - wrong for "active" policies.
-   ===================================================================== */
+-- 4. WHERE VS HAVING
 SELECT  c.customer_id,
         c.full_name,
         COUNT(*)              AS policies_any_status,
