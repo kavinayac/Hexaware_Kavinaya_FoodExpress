@@ -1,53 +1,44 @@
-
-
 DROP DATABASE IF EXISTS telecom_reports;
 CREATE DATABASE telecom_reports;
 USE telecom_reports;
-
-
 CREATE TABLE plans (
   plan_id          INT PRIMARY KEY,
   plan_name        VARCHAR(40)   NOT NULL,
   monthly_fee      DECIMAL(8,2)  NOT NULL,
-  data_limit_mb    INT           NOT NULL,        
+  data_limit_mb    INT           NOT NULL,
   voice_limit_min  INT           NOT NULL
 );
-
 CREATE TABLE subscribers (
   subscriber_id    INT PRIMARY KEY,
-  msisdn           CHAR(10)      NOT NULL UNIQUE,   -- mobile number
+  msisdn           CHAR(10)      NOT NULL UNIQUE,
   name             VARCHAR(60)   NOT NULL,
-  circle           VARCHAR(30)   NOT NULL,          -- telecom circle / region
+  circle           VARCHAR(30)   NOT NULL,
   plan_id          INT           NOT NULL,
   activation_date  DATE          NOT NULL,
   status           ENUM('ACTIVE','INACTIVE') NOT NULL,
   FOREIGN KEY (plan_id) REFERENCES plans(plan_id)
 );
-
 CREATE TABLE call_records (
   call_id          INT PRIMARY KEY,
   subscriber_id    INT           NOT NULL,
   call_start       DATETIME      NOT NULL,
   call_type        ENUM('VOICE','DATA') NOT NULL,
-  duration_sec     INT           NULL,              -- NULL = failed / unrecorded
-  data_used_mb     DECIMAL(10,1) NULL,              -- NULL = usage not reported
+  duration_sec     INT           NULL,
+  data_used_mb     DECIMAL(10,1) NULL,
   FOREIGN KEY (subscriber_id) REFERENCES subscribers(subscriber_id),
   INDEX ix_call_sub_time (subscriber_id, call_start)
 );
-
 CREATE TABLE invoices (
   invoice_id       INT PRIMARY KEY,
   subscriber_id    INT           NOT NULL,
-  invoice_no       VARCHAR(30)   NOT NULL,          
+  invoice_no       VARCHAR(30)   NOT NULL,
   invoice_date     DATE          NOT NULL,
   due_date         DATE          NOT NULL,
-  amount           DECIMAL(10,2) NOT NULL,          
-  paid_date        DATE          NULL,             
+  amount           DECIMAL(10,2) NOT NULL,
+  paid_date        DATE          NULL,
   FOREIGN KEY (subscriber_id) REFERENCES subscribers(subscriber_id),
   INDEX ix_inv_due (due_date, paid_date)
 );
-
-
 INSERT INTO plans VALUES
 (1,'Basic 99',99,1024,300),
 (2,'Smart 199',199,2048,1000),
@@ -55,7 +46,6 @@ INSERT INTO plans VALUES
 (4,'Max 599',599,15360,9999),
 (5,'Lite 49',49,512,100),
 (6,'Student 149',149,3072,500);
-
 INSERT INTO subscribers VALUES
 (1,'9840000137','Anitha R','Tamil Nadu',1,'2025-02-02','ACTIVE'),
 (2,'9840000274','Bala K','Tamil Nadu',2,'2026-03-03','ACTIVE'),
@@ -75,7 +65,6 @@ INSERT INTO subscribers VALUES
 (16,'9840002192','Priya H','Kerala',5,'2025-05-17','ACTIVE'),
 (17,'9840002329','Quincy J','Karnataka',1,'2026-06-18','INACTIVE'),
 (18,'9840002466','Ravi C','Tamil Nadu',2,'2024-07-19','ACTIVE');
-
 INSERT INTO call_records VALUES
 (1,1,'2026-10-22 13:27:00','VOICE',88,NULL),
 (2,1,'2026-10-05 22:02:00','VOICE',668,NULL),
@@ -448,7 +437,6 @@ INSERT INTO call_records VALUES
 (382,18,'2026-12-04 09:10:00','DATA',1458,415.7),
 (383,18,'2026-12-03 23:48:00','DATA',1751,471.7),
 (384,18,'2026-12-02 07:47:00','DATA',1279,264.4);
-
 INSERT INTO invoices VALUES
 (1,1,'inv_202609_1','2026-09-01','2026-09-21',146.32,'2026-09-21'),
 (2,1,'inv_202610_2','2026-10-01','2026-10-21',175.82,'2026-10-30'),
@@ -518,26 +506,12 @@ INSERT INTO invoices VALUES
 (66,18,'inv_202610_66','2026-10-01','2026-10-21',234.82,'2026-10-18'),
 (67,18,'inv_202611_67','2026-11-01','2026-11-21',264.32,NULL),
 (68,18,' INV_202612_68 ','2026-12-01','2026-12-21',234.82,NULL);
-
-/* ---------------------------------------------------------------------
-   1. REPORT PARAMETERS  -- fixed so that results are reproducible.
-      For live use replace @as_of with CURDATE().
-   --------------------------------------------------------------------- */
-SET @as_of        = '2026-12-20';                 -- "today" for the report
-SET @period_start = '2026-12-01';                 -- usage period: month-to-date
-SET @period_end   = @as_of + INTERVAL 1 DAY;      -- exclusive upper bound
-SET @bill_month   = '2026-11-01';                 -- billing month used for ARPU
-
-/* =====================================================================
-   Q1. TOTAL CALL MINUTES PER PLAN
-   PURPOSE : Show how much voice traffic each plan generates in the period.
-   EXPECTED: One row per plan (6 rows, including plans with 0 subscribers).
-             Columns: plan_id, plan_name, subscribers, voice_calls,
-             total_call_minutes.  'Student 149' shows 0 / 0 / 0.0 because
-             of the LEFT JOINs + COALESCE.  Sorted by minutes, highest first.
-   NOTE    : date filters live in the ON clause; putting them in WHERE would
-             turn the LEFT JOIN into an inner join and drop empty plans.
-   ===================================================================== */
+-- 1. REPORT PARAMETERS
+SET @as_of        = '2026-12-20';
+SET @period_start = '2026-12-01';
+SET @period_end   = @as_of + INTERVAL 1 DAY;
+SET @bill_month   = '2026-11-01';
+-- Q1. TOTAL CALL MINUTES PER PLAN
 SELECT p.plan_id,
        p.plan_name,
        COUNT(DISTINCT s.subscriber_id)                    AS subscribers,
@@ -551,15 +525,7 @@ LEFT JOIN call_records c  ON c.subscriber_id = s.subscriber_id
                          AND c.call_start <  @period_end
 GROUP BY p.plan_id, p.plan_name
 ORDER BY total_call_minutes DESC, p.plan_id;
-
-/* =====================================================================
-   Q2. SUBSCRIBERS EXCEEDING THEIR DATA LIMIT
-   PURPOSE : Identify fair-use breaches / upsell candidates.
-   EXPECTED: Only subscribers whose month-to-date data (MB) is greater than
-             their plan's data_limit_mb.  Columns: subscriber_id, msisdn,
-             name, plan_name, data_limit_mb, used_mb, excess_mb, pct_of_limit.
-             Sorted by excess_mb descending.  pct_of_limit > 100 for all rows.
-   ===================================================================== */
+-- Q2. SUBSCRIBERS EXCEEDING THEIR DATA LIMIT
 SELECT s.subscriber_id,
        s.msisdn,
        s.name,
@@ -575,17 +541,9 @@ JOIN call_records c  ON c.subscriber_id = s.subscriber_id
                     AND c.call_start >= @period_start
                     AND c.call_start <  @period_end
 GROUP BY s.subscriber_id, s.msisdn, s.name, p.plan_name, p.data_limit_mb
-HAVING SUM(c.data_used_mb) > p.data_limit_mb      -- HAVING: filter on the aggregate
+HAVING SUM(c.data_used_mb) > p.data_limit_mb
 ORDER BY excess_mb DESC;
-
-/* =====================================================================
-   Q3. MONTH-WISE REVENUE
-   PURPOSE : Billed vs collected revenue trend with month-over-month change.
-   EXPECTED: One row per billing month (Sep-Dec 2026 = 4 rows).  Columns:
-             bill_month, invoices, billed, collected, outstanding,
-             collection_pct, billed_mom_pct (NULL for the first month).
-             billed = collected + outstanding on every row.
-   ===================================================================== */
+-- Q3. MONTH-WISE REVENUE
 WITH monthly AS (
   SELECT DATE_FORMAT(invoice_date, '%Y-%m')                                  AS bill_month,
          COUNT(*)                                                            AS invoices,
@@ -605,16 +563,7 @@ SELECT bill_month,
                  / LAG(billed) OVER (ORDER BY bill_month), 1)                AS billed_mom_pct
 FROM monthly
 ORDER BY bill_month;
-
-/* =====================================================================
-   Q4. INVOICES OVERDUE BY MORE THAN 15 DAYS
-   PURPOSE : Collections worklist - unpaid invoices more than 15 days past due.
-   EXPECTED: Unpaid invoices only (paid_date IS NULL) with
-             DATEDIFF(@as_of, due_date) > 15.  Columns: formatted invoice
-             number, subscriber, msisdn, due_date, amount, days_overdue.
-             Oldest / most overdue first.  December invoices do not appear
-             (they are not yet due).
-   ===================================================================== */
+-- Q4. INVOICES OVERDUE BY MORE THAN 15 DAYS
 SELECT CONCAT('INV-', SUBSTRING_INDEX(SUBSTRING_INDEX(UPPER(TRIM(i.invoice_no)), '_', 2), '_', -1),
               '-',    LPAD(SUBSTRING_INDEX(UPPER(TRIM(i.invoice_no)), '_', -1), 6, '0'))  AS invoice_number,
        s.name,
@@ -627,16 +576,7 @@ JOIN subscribers s ON s.subscriber_id = i.subscriber_id
 WHERE i.paid_date IS NULL
   AND DATEDIFF(@as_of, i.due_date) > 15
 ORDER BY days_overdue DESC, i.invoice_id;
-
-/* =====================================================================
-   Q5. SUBSCRIBERS WITH NO USAGE
-   PURPOSE : Find active lines with zero usage in the period (churn risk).
-   EXPECTED: ACTIVE subscribers having no call_records row in the period.
-             Columns: subscriber_id, msisdn, name, circle, plan_name,
-             last_usage (NULL = never used), days_since_last_use.
-             Uses NOT EXISTS, which is NULL-safe (NOT IN would return nothing
-             if the subquery ever contained a NULL).
-   ===================================================================== */
+-- Q5. SUBSCRIBERS WITH NO USAGE
 SELECT s.subscriber_id,
        s.msisdn,
        s.name,
@@ -655,15 +595,7 @@ WHERE s.status = 'ACTIVE'
                      AND c.call_start >= @period_start
                      AND c.call_start <  @period_end)
 ORDER BY s.subscriber_id;
-
-/* =====================================================================
-   Q6. AVERAGE REVENUE PER USER (ARPU) BY CIRCLE
-   PURPOSE : Compare revenue yield of each circle for one billing month.
-   EXPECTED: One row per circle (4 rows).  Columns: circle, active_subscribers,
-             invoiced_revenue, arpu (= revenue / ACTIVE subscribers, rounded
-             to 2 dp).  The denominator counts every active subscriber, even
-             those with no invoice that month, so ARPU is not inflated.
-   ===================================================================== */
+-- Q6. AVERAGE REVENUE PER USER (ARPU) BY CIRCLE
 SELECT s.circle,
        COUNT(DISTINCT s.subscriber_id)                                       AS active_subscribers,
        ROUND(COALESCE(SUM(i.amount), 0), 2)                                  AS invoiced_revenue,
@@ -675,15 +607,7 @@ LEFT JOIN invoices i ON i.subscriber_id = s.subscriber_id
 WHERE s.status = 'ACTIVE'
 GROUP BY s.circle
 ORDER BY arpu DESC;
-
-/* =====================================================================
-   Q7. PLAN POPULARITY
-   PURPOSE : Rank plans by subscriber base and market share.
-   EXPECTED: One row per plan (6 rows).  Columns: plan_name, monthly_fee,
-             subscribers, share_pct (sums to 100), popularity_rank
-             (RANK(): ties share a rank, e.g. two plans on rank 4).
-             The unused 'Student 149' plan appears with 0 and the lowest rank.
-   ===================================================================== */
+-- Q7. PLAN POPULARITY
 SELECT p.plan_name,
        p.monthly_fee,
        COUNT(s.subscriber_id)                                                AS subscribers,
@@ -693,15 +617,7 @@ FROM plans p
 LEFT JOIN subscribers s ON s.plan_id = p.plan_id
 GROUP BY p.plan_id, p.plan_name, p.monthly_fee
 ORDER BY popularity_rank, p.plan_id;
-
-/* =====================================================================
-   Q8. TOP-10 DATA CONSUMERS
-   PURPOSE : Identify the heaviest data users in the period (network planning,
-             upsell targeting).
-   EXPECTED: Exactly 10 rows ordered by total_data_mb descending.  Columns:
-             rank_no, subscriber_id, name, circle, plan_name, total_data_mb,
-             sessions.  NULL data_used_mb values are skipped by SUM.
-   ===================================================================== */
+-- Q8. TOP-10 DATA CONSUMERS
 SELECT RANK() OVER (ORDER BY SUM(c.data_used_mb) DESC) AS rank_no,
        s.subscriber_id,
        s.name,
@@ -718,19 +634,7 @@ WHERE c.call_type = 'DATA'
 GROUP BY s.subscriber_id, s.name, s.circle, p.plan_name
 ORDER BY total_data_mb DESC, s.subscriber_id
 LIMIT 10;
-
-/* =====================================================================
-   3. STRING AND DATE FUNCTIONS  (Task 2)
-   PURPOSE : Clean the raw invoice_no, build a presentation format and derive
-             a due-date status for every invoice.
-   FUNCTIONS: TRIM, UPPER, SUBSTRING_INDEX, LPAD, CONCAT, DATE_FORMAT,
-             DATEDIFF, DATE_ADD, DAYNAME, CASE.
-   EXPECTED: 68 rows (one per invoice).  raw_invoice_no shows the messy
-             stored value (note leading/trailing blanks and lower case);
-             invoice_number is always 'INV-YYYYMM-NNNNNN'.  due_status is one
-             of PAID_ON_TIME, PAID_LATE_BY_nD, DUE_TODAY, DUE_IN_nD,
-             OVERDUE_1-15D, OVERDUE_16-30D, OVERDUE_30D+.
-   ===================================================================== */
+-- 3. STRING AND DATE FUNCTIONS  (Task 2)
 SELECT i.invoice_id,
        CONCAT('[', i.invoice_no, ']')                                         AS raw_invoice_no,
        CONCAT('INV-',
@@ -752,8 +656,6 @@ SELECT i.invoice_id,
        END                                                                    AS due_status
 FROM invoices i
 ORDER BY i.invoice_id;
-
-/* Summary of the statuses above (handy for the output document) */
 SELECT CASE
          WHEN paid_date IS NOT NULL AND paid_date <= due_date THEN 'PAID_ON_TIME'
          WHEN paid_date IS NOT NULL THEN 'PAID_LATE'
@@ -767,8 +669,6 @@ SELECT CASE
 FROM invoices
 GROUP BY status_bucket
 ORDER BY invoices DESC;
-
-
 SELECT COUNT(*)                                   AS rows_total,
        COUNT(data_used_mb)                        AS rows_with_value,
        COUNT(*) - COUNT(data_used_mb)             AS rows_null,
@@ -779,15 +679,13 @@ SELECT COUNT(*)                                   AS rows_total,
 FROM call_records
 WHERE call_type = 'DATA'
   AND call_start >= @period_start AND call_start < @period_end;
-
-
 SELECT s.subscriber_id,
        s.name,
        COUNT(c.call_id)                           AS usage_rows,
        COUNT(c.data_used_mb)                      AS rows_with_value,
-       SUM(c.data_used_mb)                        AS sum_raw,         -- NULL when nothing to add
-       COALESCE(SUM(c.data_used_mb), 0)           AS sum_coalesced,   -- 0 when nothing to add
-       ROUND(AVG(c.data_used_mb), 1)              AS avg_raw,         -- NULLs excluded
+       SUM(c.data_used_mb)                        AS sum_raw,
+       COALESCE(SUM(c.data_used_mb), 0)           AS sum_coalesced,
+       ROUND(AVG(c.data_used_mb), 1)              AS avg_raw,
        ROUND(AVG(COALESCE(c.data_used_mb, 0)), 1) AS avg_nulls_as_zero
 FROM subscribers s
 LEFT JOIN call_records c ON c.subscriber_id = s.subscriber_id
@@ -796,10 +694,7 @@ LEFT JOIN call_records c ON c.subscriber_id = s.subscriber_id
                         AND c.call_start <  @period_end
 GROUP BY s.subscriber_id, s.name
 ORDER BY s.subscriber_id;
-
-/* 4C. Average usage PER SUBSCRIBER - the pitfall (R5) ------------------
-   EXPECTED: 1 row.  subscribers_counted_by_avg < total_subscribers.
-             avg_skipping_nulls  > avg_treating_missing_as_zero.            */
+-- 4C. Average usage PER SUBSCRIBER - the pitfall (R5)
 WITH per_sub AS (
   SELECT s.subscriber_id, SUM(c.data_used_mb) AS total_mb
   FROM subscribers s
