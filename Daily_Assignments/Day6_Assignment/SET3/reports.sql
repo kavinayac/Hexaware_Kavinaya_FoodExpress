@@ -1,28 +1,15 @@
-/* =====================================================================
-   reports.sql  --  Telecom Usage & Billing Reporting  (Set 3)
-   Dialect : MySQL 8.x / MariaDB 10.5+  (tested on MariaDB 10.11)
-   Run     : mysql -u <user> -p < reports.sql
-   Tables  : plans, subscribers, call_records, invoices
-   Layout  : 0. Schema + sample data
-             1. Report parameters
-             2. Eight reporting queries (Q1-Q8)
-             3. String & date function demo   (Task 2)
-             4. NULL behaviour on SUM / AVG   (Task 3)
-   Every query carries a PURPOSE and EXPECTED OUTPUT comment (Task 4).
-   ===================================================================== */
+
 
 DROP DATABASE IF EXISTS telecom_reports;
 CREATE DATABASE telecom_reports;
 USE telecom_reports;
 
-/* ---------------------------------------------------------------------
-   0. SCHEMA
-   --------------------------------------------------------------------- */
+
 CREATE TABLE plans (
   plan_id          INT PRIMARY KEY,
   plan_name        VARCHAR(40)   NOT NULL,
   monthly_fee      DECIMAL(8,2)  NOT NULL,
-  data_limit_mb    INT           NOT NULL,          -- monthly fair-use data cap
+  data_limit_mb    INT           NOT NULL,        
   voice_limit_min  INT           NOT NULL
 );
 
@@ -51,24 +38,16 @@ CREATE TABLE call_records (
 CREATE TABLE invoices (
   invoice_id       INT PRIMARY KEY,
   subscriber_id    INT           NOT NULL,
-  invoice_no       VARCHAR(30)   NOT NULL,          -- raw, messy: ' INV_202611_42 ', 'inv_202610_9'
+  invoice_no       VARCHAR(30)   NOT NULL,          
   invoice_date     DATE          NOT NULL,
   due_date         DATE          NOT NULL,
-  amount           DECIMAL(10,2) NOT NULL,          -- incl. 18% GST
-  paid_date        DATE          NULL,              -- NULL = unpaid
+  amount           DECIMAL(10,2) NOT NULL,          
+  paid_date        DATE          NULL,             
   FOREIGN KEY (subscriber_id) REFERENCES subscribers(subscriber_id),
   INDEX ix_inv_due (due_date, paid_date)
 );
 
-/* ---------------------------------------------------------------------
-   SAMPLE DATA  (deterministic: 6 plans, 18 subscribers, 371 usage rows,
-   68 invoices).  Notes on what the data deliberately contains:
-     * plan 6 'Student 149' has no subscribers
-     * subscriber 16 has no usage rows at all; 10 and 13 stopped using in Dec
-     * subscriber 17 is INACTIVE and has no invoices
-     * some call_records have NULL duration_sec / data_used_mb
-     * some invoices are unpaid (paid_date IS NULL) and past due
-   --------------------------------------------------------------------- */
+
 INSERT INTO plans VALUES
 (1,'Basic 99',99,1024,300),
 (2,'Smart 199',199,2048,1000),
@@ -789,22 +768,7 @@ FROM invoices
 GROUP BY status_bucket
 ORDER BY invoices DESC;
 
-/* =====================================================================
-   4. EFFECT OF NULL ON SUM AND AVG  (Task 3)
-   Rules demonstrated:
-     R1  SUM / AVG / MIN / MAX silently IGNORE NULL values.
-     R2  COUNT(col) ignores NULLs, COUNT(*) does not.
-     R3  SUM and AVG of an EMPTY set (or all-NULL set) return NULL, not 0.
-     R4  AVG(col) = SUM(col) / COUNT(col)  - the denominator excludes NULLs,
-         so it differs from AVG(COALESCE(col,0)) and from SUM / COUNT(*).
-     R5  An average of per-subscriber sums skips the NULL subscribers, which
-         overstates the average when "no usage" really means 0.
-   ===================================================================== */
 
-/* 4A. Column level: Dec month-to-date DATA rows (R1, R2, R4) ------------
-   EXPECTED: 1 row.  rows_total > rows_with_value (some usage not reported).
-             avg_ignoring_null = sum_mb / rows_with_value is HIGHER than
-             avg_nulls_as_zero = sum_mb / rows_total.                      */
 SELECT COUNT(*)                                   AS rows_total,
        COUNT(data_used_mb)                        AS rows_with_value,
        COUNT(*) - COUNT(data_used_mb)             AS rows_null,
@@ -816,11 +780,7 @@ FROM call_records
 WHERE call_type = 'DATA'
   AND call_start >= @period_start AND call_start < @period_end;
 
-/* 4B. Subscriber level: LEFT JOIN so subscribers with missing usage rows
-       are kept (R3).
-   EXPECTED: 18 rows.  Subscribers 10, 13, 16 and 17 (no Dec rows) show
-             NULL in sum_raw / avg_raw but 0 in sum_coalesced.  A subscriber
-             whose only Dec data rows are NULL would behave the same.       */
+
 SELECT s.subscriber_id,
        s.name,
        COUNT(c.call_id)                           AS usage_rows,
