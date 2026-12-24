@@ -1,0 +1,26 @@
+CURSOR VERSUS SET-BASED
+
+Processing
+  Cursor:    handles one row at a time.
+  Set-based: handles all qualifying rows in one statement.
+
+Code
+  Cursor:    declare, open, fetch, loop, close and deallocate.
+  Set-based: a single INSERT ... SELECT.
+
+Performance
+  Cursor:    repeats the check and insert for each row, so it slows as rows grow.
+  Set-based: the optimiser plans the whole operation at once.
+
+Atomicity
+  Cursor:    each insert commits separately unless wrapped in a transaction,
+             so a failure can leave partial work.
+  Set-based: the statement succeeds or fails as a whole.
+
+Best suited to
+  Cursor:    per-row actions, such as calling a procedure for each order.
+  Set-based: inserts, updates and deletes over many rows.
+
+Conclusion
+  Use the set-based version for this follow-up task. Every order gets the same
+  action, so no row-by-row logic is needed.
