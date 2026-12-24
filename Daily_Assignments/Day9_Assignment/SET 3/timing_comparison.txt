@@ -1,0 +1,16 @@
+TIMING COMPARISON: CURSOR VERSUS SET-BASED
+
+Test: notify prepaid subscribers with a balance below 50, out of 10,000 subscribers.
+Results (measured with cursor.sql)
+
+Method      Rows inserted   Run 1 (ms)   Run 2 (ms)   Run 3 (ms)   Average (ms)
+Cursor      1997            2668.01      2086.42      2571.22      2441.88
+Set-based   1997            29.30        18.82        30.37        26.16
+
+Why they differ
+  Cursor:    fetches and inserts one row at a time, and each insert commits separately.
+  Set-based: inserts all qualifying rows in one statement and one commit.
+
+Conclusion
+  The set-based version was about 93 times faster on average (26.16 ms against
+  2441.88 ms) for the same 1997 rows. Use set-based INSERT...SELECT for this task.

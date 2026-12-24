@@ -1,0 +1,24 @@
+CURSOR VERSUS SET-BASED: LAPSING UNPAID POLICIES
+
+Processing
+  Cursor:    updates and logs one policy at a time.
+  Set-based: updates and logs all qualifying policies in one statement.
+
+Logging
+  Cursor:    a separate INSERT for each row.
+  Set-based: the OUTPUT ... INTO clause logs exactly the rows that changed.
+
+Performance
+  Cursor:    repeats the work for each row, so it slows as policies grow.
+  Set-based: the optimiser plans the whole operation at once.
+
+Transaction
+  Cursor:    needs an explicit transaction to keep updates and logs together.
+  Set-based: the single statement, including OUTPUT, succeeds or fails as a whole.
+
+Best suited to
+  Cursor:    a separate action for each row, such as calling a procedure.
+  Set-based: applying the same change to many rows.
+
+Conclusion
+  Use the set-based version. Every lapsed policy gets the same change.
