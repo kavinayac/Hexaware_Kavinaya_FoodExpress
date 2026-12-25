@@ -1,0 +1,27 @@
+TRIGGER PITFALLS
+
+Two risks
+  1. Hidden logic: an UPDATE can do more than its SQL shows. Here it can skip rows
+     that are below cost without raising an error, so an application may believe
+     the whole update succeeded.
+  2. Cascading: one trigger's write can fire another. Here the INSTEAD OF trigger's
+     UPDATE fires the AFTER trigger. Longer chains are hard to trace, add to the
+     transaction time and can hit the nesting limit of 32 levels.
+
+When application code is better
+  Sending a price-change email or calling an external pricing service. Inside a
+  trigger, a slow or failed call would hold locks and could roll back the price
+  update. Application code can commit first, then send and retry.
+
+SQL Server trigger versus MongoDB change stream
+  Point          Trigger                        Change stream
+  Runs           Inside the database engine     In a client program that listens
+  Timing         Within the same transaction    After the change is majority-committed
+  Can block it   Yes                            No, it only observes
+  Missed events  None while enabled             Resume with a token while the oplog
+                                                still holds the event
+  Requirement    A table                        Replica set or sharded cluster
+
+Design choice
+  Invalid rows are skipped and logged instead of raising an error, because a
+  rollback would also remove the rejection log.

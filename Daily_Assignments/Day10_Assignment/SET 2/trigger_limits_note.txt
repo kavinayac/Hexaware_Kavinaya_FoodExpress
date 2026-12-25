@@ -1,0 +1,24 @@
+TRIGGER LIMITS
+
+Nesting and recursion
+  Nested:    one trigger's write fires another trigger. Here the view trigger
+             updates accounts, which fires the balance audit trigger.
+  Recursive: a trigger's write fires the same trigger again.
+  Limit:     SQL Server stops at 32 nesting levels with error 217.
+
+How to prevent loops
+  - Keep the database option RECURSIVE_TRIGGERS OFF (the default).
+  - Guard with TRIGGER_NESTLEVEL(@@PROCID) > 1, then RETURN.
+  - Update only rows that really need to change.
+  - The server option "nested triggers" can be set to 0 to stop AFTER triggers
+    from firing other triggers; it affects every database on the server.
+
+Other limits
+  - A trigger runs inside the caller's transaction, so slow logic holds locks.
+  - THROW in a trigger rolls back the whole statement, not only the bad row.
+  - Triggers fire once per statement, so they must handle many rows.
+  - The view trigger does not protect direct updates to dbo.accounts. Deny
+    direct UPDATE permission, or add this constraint:
+    CHECK (account_type <> 'Savings' OR balance >= 0)
+  - TRUNCATE TABLE does not fire DELETE triggers.
+  - MongoDB change streams observe committed changes and cannot block them.

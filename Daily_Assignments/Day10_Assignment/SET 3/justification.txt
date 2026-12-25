@@ -1,0 +1,31 @@
+HOSPITAL BED CAPACITY: WRITTEN JUSTIFICATION
+
+Multi-row behaviour
+  A trigger fires once per statement, not once per row. When one row of a
+  multi-row insert exceeds capacity, THROW rolls back the whole statement, so the
+  valid rows are not saved either. Their audit rows are rolled back too, so the
+  audit table records successful changes only. To admit the valid patients,
+  submit them separately or remove the failing row and retry.
+
+When a constraint is better
+  A constraint suits a rule that can be checked from the row itself or a key, such
+  as capacity > 0, a valid ward_id or one bed number per active patient. It is
+  declarative, visible in the table definition and usually faster. A CHECK
+  constraint cannot directly count other rows, so ward capacity needs other means.
+  If each bed were a row, a filtered unique index on bed_id for active admissions
+  would stop double booking without a trigger.
+
+When a stored procedure is better
+  A procedure suits an admission workflow: lock the ward, check for a free bed,
+  insert, and return a clear result. The logic is explicit, easier to test and can
+  offer another ward. It only protects the data if direct INSERT and UPDATE on the
+  table are denied.
+
+Why a trigger here
+  It enforces the rule for every application and every direct statement. The cost
+  is hidden logic and extra locking. Simultaneous admissions to one ward may
+  deadlock; the application should retry.
+
+Change stream versus trigger
+  The change stream only reacts after an alert is saved. It cannot block it, and
+  it needs a replica set.
